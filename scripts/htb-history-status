@@ -1,0 +1,24 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+ACTIVE_FILE="$HOME/.config/htb-history/active.env"
+
+if [[ ! -f "$ACTIVE_FILE" ]]; then
+    echo "[-] No hay sesión htb-history activa."
+    exit 0
+fi
+
+source "$ACTIVE_FILE"
+
+echo "[+] Sesión htb-history activa"
+echo "    Máquina:     ${HTB_HISTORY_MACHINE:-}"
+echo "    Ruta base:   ${HTB_HISTORY_BASE_DIR:-}"
+echo "    Logs:        ${HTB_HISTORY_LOG_DIR:-}"
+echo "    IP:          ${HTB_HISTORY_ADDRESS:-}"
+echo "    Inicio:      ${HTB_HISTORY_STARTED_AT:-}"
+echo "    Descripción: ${HTB_HISTORY_DESCRIPTION:-}"
+
+if [[ -d "${HTB_HISTORY_LOG_DIR:-}" ]]; then
+    COUNT="$(find "$HTB_HISTORY_LOG_DIR" -maxdepth 1 -type f -name "${HTB_HISTORY_MACHINE}_[0-9]*.log" | wc -l)"
+    echo "    Logs creados: $COUNT"
+fi

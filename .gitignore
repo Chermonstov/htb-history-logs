@@ -1,0 +1,10 @@
+cat > .gitignore <<'EOF'
+*.log
+*.readable.log
+*.clean.log
+*.colorclean.log
+historylogs/
+sessions.md
+.env
+.DS_Store
+EOF

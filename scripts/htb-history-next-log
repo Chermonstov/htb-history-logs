@@ -1,0 +1,36 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+LOG_DIR="${1:?Falta LOG_DIR}"
+MACHINE="${2:?Falta MACHINE}"
+
+mkdir -p "$LOG_DIR"
+LOCKFILE="$LOG_DIR/.htb-history.lock"
+
+(
+    flock -x 200
+
+    max=0
+    shopt -s nullglob
+
+    for f in "$LOG_DIR/${MACHINE}_"*.log; do
+        base="$(basename -- "$f")"
+        n="${base#${MACHINE}_}"
+        n="${n%.log}"
+
+        if [[ "$n" =~ ^[0-9]+$ ]]; then
+            n_dec=$((10#$n))
+            if (( n_dec > max )); then
+                max="$n_dec"
+            fi
+        fi
+    done
+
+    num=$((max + 1))
+
+    while [[ -e "$LOG_DIR/${MACHINE}_${num}.log" ]]; do
+        num=$((num + 1))
+    done
+
+    printf '%s\n' "$LOG_DIR/${MACHINE}_${num}.log"
+) 200>"$LOCKFILE"

@@ -1,0 +1,49 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+if [[ $# -lt 1 ]]; then
+    echo "Uso:"
+    echo "  htb-history-render-all /ruta/a/historylogs"
+    echo
+    echo "Ejemplo:"
+    echo "  htb-history-render-all ~/labs/keeper/historylogs"
+    exit 1
+fi
+
+DIR="$1"
+
+if [[ "$DIR" == "~" ]]; then
+    DIR="$HOME"
+elif [[ "$DIR" == "~/"* ]]; then
+    DIR="$HOME/${DIR#~/}"
+fi
+
+if [[ ! -d "$DIR" ]]; then
+    echo "[-] No existe el directorio: $DIR"
+    exit 1
+fi
+
+shopt -s nullglob
+
+count=0
+
+for log in "$DIR"/*.log; do
+    case "$log" in
+        *.readable.log|*.clean.log|*.colorclean.log)
+            continue
+            ;;
+    esac
+
+    readable="${log%.log}.readable.log"
+
+    if [[ ! -f "$readable" || "$log" -nt "$readable" ]]; then
+        htb-history-render "$log" "$readable" >/dev/null
+        echo "[+] Renderizado: $readable"
+        count=$((count + 1))
+    else
+        echo "[=] Ya actualizado: $readable"
+    fi
+done
+
+echo
+echo "[+] Logs renderizados o revisados: $count"

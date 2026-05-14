@@ -1,0 +1,218 @@
+#!/usr/bin/env python3
+import base64
+import re
+import sys
+from pathlib import Path
+
+def usage():
+    print("Uso:")
+    print("  htb-history-render archivo.log")
+    print("  htb-history-render archivo.log archivo.readable.log")
+    sys.exit(1)
+
+def b64decode_text(value):
+    try:
+        return base64.b64decode(value.encode(), validate=False).decode("utf-8", errors="replace")
+    except Exception:
+        return ""
+
+def clean_terminal_fragment(data):
+    out = []
+    line = []
+    pending_cr = False
+
+    def append_token(visible, value):
+        nonlocal pending_cr
+        if pending_cr:
+            line.clear()
+            pending_cr = False
+        line.append((visible, value))
+
+    def flush_line():
+        nonlocal line, pending_cr
+        pending_cr = False
+        out.append("".join(value for _, value in line))
+        out.append("\n")
+        line = []
+
+    def remove_last_visible():
+        for i in range(len(line) - 1, -1, -1):
+            if line[i][0]:
+                del line[i]
+                return
+
+    i = 0
+    n = len(data)
+
+    while i < n:
+        ch = data[i]
+
+        # ESC sequences
+        if ch == "\x1b":
+            if i + 1 < n and data[i + 1] == "[":
+                # CSI: ESC [ ... final
+                j = i + 2
+                while j < n and not ("@" <= data[j] <= "~"):
+                    j += 1
+
+                if j >= n:
+                    break
+
+                seq = data[i:j + 1]
+                params = data[i + 2:j]
+                final = data[j]
+
+                # Conservar solo colores/estilos ANSI SGR: ESC[...m
+                if final == "m":
+                    append_token(False, seq)
+
+                # Limpiar línea
+                elif final == "K":
+                    if params in ("", "0", "2", "3"):
+                        line.clear()
+
+                # Ignorar cursor movement, bracketed paste, alternate screen, etc.
+                i = j + 1
+                continue
+
+            elif i + 1 < n and data[i + 1] == "]":
+                # OSC: título de ventana, etc.
+                j = i + 2
+                while j < n:
+                    if data[j] == "\x07":
+                        j += 1
+                        break
+                    if data[j] == "\x1b" and j + 1 < n and data[j + 1] == "\\":
+                        j += 2
+                        break
+                    j += 1
+                i = j
+                continue
+
+            else:
+                i += 2
+                continue
+
+        # Carriage return: redraw de línea
+        if ch == "\r":
+            pending_cr = True
+            i += 1
+            continue
+
+        if ch == "\n":
+            flush_line()
+            i += 1
+            continue
+
+        if ch in ("\b", "\x7f"):
+            if pending_cr:
+                line.clear()
+                pending_cr = False
+            remove_last_visible()
+            i += 1
+            continue
+
+        if ch == "\x03":
+            append_token(True, "^C")
+            i += 1
+            continue
+
+        # Quitar controles invisibles excepto tab
+        if ord(ch) < 32 and ch != "\t":
+            i += 1
+            continue
+
+        append_token(True, ch)
+        i += 1
+
+    if line:
+        out.append("".join(value for _, value in line))
+
+    text = "".join(out)
+
+    # Limpieza suave de espacios absurdos al final de línea
+    text = "\n".join(line.rstrip() for line in text.splitlines())
+    return text.strip("\n")
+
+def main():
+    if len(sys.argv) < 2:
+        usage()
+
+    src = Path(sys.argv[1]).expanduser()
+
+    if not src.is_file():
+        print(f"[-] No existe: {src}")
+        sys.exit(1)
+
+    if len(sys.argv) >= 3:
+        dst = Path(sys.argv[2]).expanduser()
+    else:
+        if src.name.endswith(".log"):
+            dst = src.with_name(src.name[:-4] + ".readable.log")
+        else:
+            dst = src.with_name(src.name + ".readable.log")
+
+    raw = src.read_bytes().decode("utf-8", errors="replace")
+
+    start_re = re.compile(
+        r'<<<HTB_CMD_START ts_b64="([^"]*)" cwd_b64="([^"]*)" cmd_b64="([^"]*)">>>\n?'
+    )
+    end_re = re.compile(
+        r'<<<HTB_CMD_END ts_b64="([^"]*)" status="([^"]*)">>>\n?'
+    )
+
+    rendered = []
+    pos = 0
+    count = 0
+
+    rendered.append(f"\x1b[1;36mReadable HTB history rendered from:\x1b[0m {src}\n")
+
+    while True:
+        start = start_re.search(raw, pos)
+        if not start:
+            break
+
+        end = end_re.search(raw, start.end())
+        if not end:
+            break
+
+        ts = b64decode_text(start.group(1))
+        cwd = b64decode_text(start.group(2))
+        cmd = b64decode_text(start.group(3))
+        end_ts = b64decode_text(end.group(1))
+        status = end.group(2)
+
+        body = raw[start.end():end.start()]
+        body = clean_terminal_fragment(body)
+
+        count += 1
+
+        rendered.append("\n")
+        rendered.append("\x1b[1;34m" + "=" * 90 + "\x1b[0m\n")
+        rendered.append(f"\x1b[1;36m[{count}] {ts}\x1b[0m\n")
+        rendered.append(f"\x1b[2mPWD: {cwd}\x1b[0m\n")
+        rendered.append(f"\x1b[1;32m$ {cmd}\x1b[0m\n")
+        rendered.append("\x1b[1;34m" + "-" * 90 + "\x1b[0m\n")
+
+        if body.strip():
+            rendered.append(body)
+            rendered.append("\n")
+
+        rendered.append(f"\x1b[2m[exit_status={status} finished_at={end_ts}]\x1b[0m\n")
+
+        pos = end.end()
+
+    if count == 0:
+        rendered.append("\n[!] No encontré marcadores HTB_CMD_START/END en este log.\n")
+        rendered.append("[!] Este renderizador funcionará bien con logs nuevos después de agregar los hooks a ~/.zshrc.\n")
+
+    dst.write_text("".join(rendered), encoding="utf-8", errors="replace")
+
+    print("[+] Log renderizado creado:")
+    print(f"    {dst}")
+    print()
+    print("Léelo con:")
+    print(f"    less -R {dst}")
+
+if __name__ == "__main__":
+    main()

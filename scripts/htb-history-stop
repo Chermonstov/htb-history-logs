@@ -1,0 +1,28 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+ACTIVE_FILE="$HOME/.config/htb-history/active.env"
+
+if [[ ! -f "$ACTIVE_FILE" ]]; then
+    echo "[-] No hay sesión htb-history activa."
+    exit 0
+fi
+
+# Archivo creado por htb-history-start
+source "$ACTIVE_FILE"
+
+STOPPED="$(date '+%Y-%m-%d %H:%M:%S %z')"
+
+if [[ -n "${HTB_HISTORY_LOG_DIR:-}" && -d "$HTB_HISTORY_LOG_DIR" ]]; then
+    {
+        echo "- Stopped at: $STOPPED"
+        echo
+    } >> "$HTB_HISTORY_LOG_DIR/sessions.md"
+fi
+
+rm -f "$ACTIVE_FILE"
+
+echo "[+] htb-history detenido para: ${HTB_HISTORY_MACHINE:-desconocida}"
+echo "[+] Ya no se grabarán terminales nuevas."
+echo "[!] Las terminales que ya estaban grabando terminan cuando escribas:"
+echo "    exit"

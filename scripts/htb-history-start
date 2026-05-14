@@ -1,0 +1,131 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+CONFIG_DIR="$HOME/.config/htb-history"
+ACTIVE_FILE="$CONFIG_DIR/active.env"
+
+usage() {
+    cat <<USAGE
+Uso:
+  htb-history-start -o /ruta/a/maquina [-a IP] [-d "descripcion"] [-t "timestamp"] [-n nombre]
+
+Ejemplo:
+  htb-history-start -o "\$HOME/labs/keeper" -a "10.10.11.227" -d "HTB Keeper - Linux easy"
+USAGE
+}
+
+quote() {
+    printf "'%s'" "$(printf '%s' "$1" | sed "s/'/'\\\\''/g")"
+}
+
+OUT=""
+DESC=""
+ADDR=""
+STAMP="$(date '+%Y-%m-%d %H:%M:%S %z')"
+NAME=""
+
+while [[ $# -gt 0 ]]; do
+    case "$1" in
+        -o|--output)
+            OUT="${2:-}"
+            shift 2
+            ;;
+        -d|--description)
+            DESC="${2:-}"
+            shift 2
+            ;;
+        -a|--address|--ip)
+            ADDR="${2:-}"
+            shift 2
+            ;;
+        -t|--timestamp)
+            STAMP="${2:-}"
+            shift 2
+            ;;
+        -n|--name)
+            NAME="${2:-}"
+            shift 2
+            ;;
+        -h|--help)
+            usage
+            exit 0
+            ;;
+        *)
+            echo "[-] Opción desconocida: $1"
+            usage
+            exit 1
+            ;;
+    esac
+done
+
+if [[ -z "$OUT" ]]; then
+    echo "[-] Falta indicar la ruta con -o"
+    usage
+    exit 1
+fi
+
+if [[ "$OUT" == "~" ]]; then
+    OUT="$HOME"
+elif [[ "$OUT" == "~/"* ]]; then
+    OUT="$HOME/${OUT#~/}"
+fi
+
+mkdir -p "$CONFIG_DIR"
+
+if [[ -f "$ACTIVE_FILE" ]]; then
+    echo "[-] Ya hay una sesión htb-history activa."
+    echo "[!] Primero ejecuta:"
+    echo "    htb-history-stop"
+    echo
+    echo "[i] Sesión actual:"
+    grep -E 'HTB_HISTORY_(MACHINE|BASE_DIR|LOG_DIR|ADDRESS|STARTED_AT)=' "$ACTIVE_FILE" 2>/dev/null | sed 's/^export //'
+    exit 1
+fi
+
+mkdir -p "$OUT"
+BASE_DIR="$(cd "$OUT" && pwd -P)"
+LOG_DIR="$BASE_DIR/historylogs"
+mkdir -p "$LOG_DIR"
+
+if [[ -z "$NAME" ]]; then
+    NAME="$(basename "$BASE_DIR")"
+fi
+
+MACHINE="$(printf '%s' "$NAME" | tr '[:upper:] ' '[:lower:]_' | tr -cd '[:alnum:]_.-')"
+
+if [[ -z "$MACHINE" ]]; then
+    MACHINE="machine"
+fi
+
+SESSION_ID="$(date '+%Y%m%d-%H%M%S')"
+
+cat > "$ACTIVE_FILE" <<ENV
+export HTB_HISTORY_MACHINE=$(quote "$MACHINE")
+export HTB_HISTORY_BASE_DIR=$(quote "$BASE_DIR")
+export HTB_HISTORY_LOG_DIR=$(quote "$LOG_DIR")
+export HTB_HISTORY_DESCRIPTION=$(quote "$DESC")
+export HTB_HISTORY_ADDRESS=$(quote "$ADDR")
+export HTB_HISTORY_STARTED_AT=$(quote "$STAMP")
+export HTB_HISTORY_SESSION_ID=$(quote "$SESSION_ID")
+ENV
+
+{
+    echo
+    echo "## Session $SESSION_ID"
+    echo "- Machine: $MACHINE"
+    echo "- Base dir: $BASE_DIR"
+    echo "- Log dir: $LOG_DIR"
+    echo "- Started at: $STAMP"
+    [[ -n "$ADDR" ]] && echo "- Address: $ADDR"
+    [[ -n "$DESC" ]] && echo "- Description: $DESC"
+} >> "$LOG_DIR/sessions.md"
+
+echo "[+] htb-history activo"
+echo "[+] Máquina: $MACHINE"
+echo "[+] Logs: $LOG_DIR"
+echo "[+] Las NUEVAS terminales se grabarán como:"
+echo "    ${MACHINE}_1.log"
+echo "    ${MACHINE}_2.log"
+echo "    ${MACHINE}_3.log"
+echo "[+] Para detener nuevas grabaciones:"
+echo "    htb-history-stop"
