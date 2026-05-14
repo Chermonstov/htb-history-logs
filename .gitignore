@@ -1,10 +1,25 @@
-cat > .gitignore <<'EOF'
+# Generated terminal logs
 *.log
 *.readable.log
 *.clean.log
 *.colorclean.log
+
+# Generated history directories
 historylogs/
+**/historylogs/
+
+# Runtime/session files
+active.env
+.htb-history.lock
 sessions.md
-.env
+!examples/sessions.md
+
+# Python cache
+__pycache__/
+*.pyc
+
+# OS/editor noise
 .DS_Store
-EOF
+.vscode/
+.idea/
+*.swp
